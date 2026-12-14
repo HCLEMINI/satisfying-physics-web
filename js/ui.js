@@ -254,19 +254,42 @@
     }
   };
 
-  UI.prototype.startExport = function () {
+  UI.prototype.startExport = async function () {
     if (this.exporting) return;
     if (!this.exportSupported) {
       this.showToast('当前浏览器不支持视频导出，请用 Chrome 或 Edge 打开。');
       return;
     }
+
+    // 保存对话框必须在点击手势内弹出；用户取消则不导出，其他失败退回浏览器下载
+    let saveHandle = null;
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        saveHandle = await window.showSaveFilePicker({
+          suggestedName: SP.exporter.fileName(),
+          types: [{ description: 'MP4 视频', accept: { 'video/mp4': ['.mp4'] } }]
+        });
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        saveHandle = null;
+      }
+    }
+    let writable = null;
+    if (saveHandle) {
+      try {
+        writable = await saveHandle.createWritable();
+      } catch (e) {
+        saveHandle = null;
+      }
+    }
+
     this.exporting = true;
     this.wasPaused = this.paused;
     if (!this.paused) this.togglePause();
     this.el.paused.classList.remove('show');
     this.el.exportBtn.disabled = true;
     this.el.exportOverlay.classList.add('show');
-    this.setExportProgress(0, '准备中…');
+    this.setExportProgress(0, writable ? '准备中…' : '准备中…（完成后由浏览器下载）');
     const self = this;
     this.exportAbort = new AbortController();
     SP.exporter.start(SP.app.config, {
@@ -287,9 +310,19 @@
       onWarning: function (msg) {
         self.showToast(msg);
       },
-      onDone: function () {
+      onDone: async function () {
         self.finishExport();
-        self.showToast('竖屏视频已导出，开始下载。');
+        if (!saveHandle) {
+          self.showToast('竖屏视频已导出，开始下载。');
+          return;
+        }
+        let size = '';
+        try {
+          size = '（' + ((await saveHandle.getFile()).size / 1048576).toFixed(1) + ' MB）';
+        } catch (e) {
+          // 文件已保存，大小读不到也不影响结果
+        }
+        self.showToast('竖屏视频已保存到所选位置' + size + '。');
       },
       onCancel: function () {
         self.finishExport();
@@ -299,7 +332,7 @@
         self.finishExport();
         self.showToast('导出失败：' + (err && err.message ? err.message : err));
       }
-    }, this.exportAbort.signal).catch(function (err) {
+    }, this.exportAbort.signal, writable).catch(function (err) {
       self.finishExport();
       self.showToast('导出失败：' + (err && err.message ? err.message : err));
     });
