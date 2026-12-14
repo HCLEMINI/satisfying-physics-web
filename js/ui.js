@@ -289,7 +289,7 @@
     this.el.paused.classList.remove('show');
     this.el.exportBtn.disabled = true;
     this.el.exportOverlay.classList.add('show');
-    this.setExportProgress(0, writable ? '准备中…' : '准备中…（完成后由浏览器下载）');
+    this.setExportProgress(0, writable ? '准备中…' : '准备中，完成后由浏览器下载…');
     const self = this;
     this.exportAbort = new AbortController();
     SP.exporter.start(SP.app.config, {
@@ -318,7 +318,7 @@
         }
         let size = '';
         try {
-          size = '（' + ((await saveHandle.getFile()).size / 1048576).toFixed(1) + ' MB）';
+          size = '，' + ((await saveHandle.getFile()).size / 1048576).toFixed(1) + ' MB';
         } catch (e) {
           // 文件已保存，大小读不到也不影响结果
         }
