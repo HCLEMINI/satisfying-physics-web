@@ -4,6 +4,8 @@
 
 本项目仓库：[HCLEMINI/satisfying-physics-web](https://github.com/HCLEMINI/satisfying-physics-web)
 
+在线 demo：https://hclemini.github.io/satisfying-physics-web/
+
 ![双旋臂](screenshots/01-dual-arm.png)
 
 ## 运行
@@ -113,3 +115,4 @@ screenshots/        README 截图
 ## 许可证
 
 MIT。原仓库代码见 `reference/`，原作者采用 MIT 许可证。
+
