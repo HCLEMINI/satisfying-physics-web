@@ -281,6 +281,12 @@
           canvas, 0, 0, self.el.exportPreview.width, self.el.exportPreview.height
         );
       },
+      onStatus: function (text) {
+        self.el.exportStatus.textContent = text;
+      },
+      onWarning: function (msg) {
+        self.showToast(msg);
+      },
       onDone: function () {
         self.finishExport();
         self.showToast('竖屏视频已导出，开始下载。');

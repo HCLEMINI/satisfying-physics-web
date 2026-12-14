@@ -1,6 +1,7 @@
 /* Export the full run as a 1080x1920 MP4 using WebCodecs + mp4-muxer.
    The simulation is rerun from one ball in a separate world, rendered into a
-   vertical composition, encoded with H.264 and downloaded locally. */
+   vertical composition, encoded with H.264, given an AAC soundtrack rendered
+   offline from the same synth events, and downloaded locally. */
 (function (SP) {
   'use strict';
 
@@ -11,9 +12,27 @@
   const MAX_SECONDS = 120;
   const TAIL_SECONDS = 2.5;
   const BITRATE = 8_000_000;
+  const AUDIO_SAMPLE_RATE = 44100;
+  const AUDIO_CHANNELS = 2;
+  const AUDIO_BITRATE = 128000;
 
   function isSupported() {
     return !!(window.VideoEncoder && window.Mp4Muxer);
+  }
+
+  async function audioSupported() {
+    if (!window.AudioEncoder || !window.OfflineAudioContext) return false;
+    try {
+      const support = await AudioEncoder.isConfigSupported({
+        codec: 'mp4a.40.2',
+        sampleRate: AUDIO_SAMPLE_RATE,
+        numberOfChannels: AUDIO_CHANNELS,
+        bitrate: AUDIO_BITRATE
+      });
+      return !!support.supported;
+    } catch (e) {
+      return false;
+    }
   }
 
   function drawExportFrame(ctx, world, renderer, sceneCanvas) {
@@ -76,11 +95,84 @@
     ctx.fillText('1080 × 1920 · 30 FPS', WIDTH / 2, 1800);
   }
 
+  async function encodeAudio(muxer, audioEvents, duration, callbacks) {
+    if (!audioEvents.length) return;
+    if (callbacks.onStatus) callbacks.onStatus('渲染音频…');
+
+    const offline = new OfflineAudioContext({
+      numberOfChannels: AUDIO_CHANNELS,
+      length: Math.ceil(AUDIO_SAMPLE_RATE * duration),
+      sampleRate: AUDIO_SAMPLE_RATE
+    });
+    const master = offline.createGain();
+    master.gain.value = 0.55;
+    master.connect(offline.destination);
+    const noise = SP.synth.makeNoise(offline);
+
+    for (let i = 0; i < audioEvents.length; i++) {
+      const item = audioEvents[i];
+      const t = Math.max(0, Math.min(duration, item.t));
+      const ev = item.ev;
+      if (ev.type === 'hit') {
+        SP.synth.click(offline, master, noise, t, ev.strength, ev.hue);
+      } else if (ev.type === 'split') {
+        SP.synth.pop(offline, master, noise, t, ev.r, ev.hue);
+      } else if (ev.type === 'crack') {
+        SP.synth.crack(offline, master, noise, t);
+      } else if (ev.type === 'boom') {
+        SP.synth.boom(offline, master, noise, t);
+      }
+    }
+
+    const buffer = await offline.startRendering();
+    let encoderError = null;
+    const encoder = new AudioEncoder({
+      output: function (chunk, meta) { muxer.addAudioChunk(chunk, meta); },
+      error: function (e) { encoderError = e; }
+    });
+    encoder.configure({
+      codec: 'mp4a.40.2',
+      sampleRate: AUDIO_SAMPLE_RATE,
+      numberOfChannels: AUDIO_CHANNELS,
+      bitrate: AUDIO_BITRATE
+    });
+
+    const chunkFrames = AUDIO_SAMPLE_RATE;
+    for (let offset = 0; offset < buffer.length; offset += chunkFrames) {
+      const frames = Math.min(chunkFrames, buffer.length - offset);
+      const data = new Float32Array(frames * AUDIO_CHANNELS);
+      for (let ch = 0; ch < AUDIO_CHANNELS; ch++) {
+        data.set(buffer.getChannelData(ch).subarray(offset, offset + frames), ch * frames);
+      }
+      const audioData = new AudioData({
+        format: 'f32-planar',
+        sampleRate: AUDIO_SAMPLE_RATE,
+        numberOfFrames: frames,
+        numberOfChannels: AUDIO_CHANNELS,
+        timestamp: Math.round(offset / AUDIO_SAMPLE_RATE * 1e6),
+        data: data
+      });
+      encoder.encode(audioData);
+      audioData.close();
+      if (encoder.encodeQueueSize > 4) {
+        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      }
+      if (encoderError) throw encoderError;
+    }
+    await encoder.flush();
+    encoder.close();
+  }
+
   async function start(config, callbacks, signal) {
     if (!isSupported()) {
       throw new Error('当前浏览器不支持 WebCodecs 视频编码，请用 Chrome 或 Edge 打开。');
     }
     callbacks = callbacks || {};
+
+    const withAudio = await audioSupported();
+    if (!withAudio && callbacks.onWarning) {
+      callbacks.onWarning('当前浏览器不支持 AAC 音频，导出的视频将没有声音。');
+    }
 
     const cfg = JSON.parse(JSON.stringify(config));
     const world = new SP.World(cfg);
@@ -116,11 +208,20 @@
       throw new Error('当前浏览器不支持 1080×1920 的 H.264 编码，请用 Chrome 或 Edge 打开。');
     }
 
-    const muxer = new Mp4Muxer.Muxer({
+    const muxerConfig = {
       target: new Mp4Muxer.ArrayBufferTarget(),
       video: { codec: 'avc', width: WIDTH, height: HEIGHT },
       fastStart: 'in-memory'
-    });
+    };
+    if (withAudio) {
+      muxerConfig.audio = {
+        codec: 'aac',
+        sampleRate: AUDIO_SAMPLE_RATE,
+        numberOfChannels: AUDIO_CHANNELS
+      };
+    }
+    const muxer = new Mp4Muxer.Muxer(muxerConfig);
+
     let encoderError = null;
     const encoder = new VideoEncoder({
       output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); },
@@ -138,6 +239,7 @@
     const dt = 1 / FPS;
     let frameIndex = 0;
     let tail = 0;
+    const audioEvents = [];
 
     while (world.t < MAX_SECONDS) {
       if (signal && signal.aborted) break;
@@ -146,6 +248,19 @@
       const scaledDt = dt * world.timeScale;
       for (let s = 0; s < SUBSTEPS; s++) {
         world.step(scaledDt / SUBSTEPS);
+      }
+
+      if (withAudio && world.audioEvents.length) {
+        let hitTaken = false;
+        const videoTime = frameIndex / FPS;
+        for (let i = 0; i < world.audioEvents.length; i++) {
+          const ev = world.audioEvents[i];
+          if (ev.type === 'hit') {
+            if (hitTaken) continue;
+            hitTaken = true;
+          }
+          audioEvents.push({ t: videoTime, ev: ev });
+        }
       }
       world.audioEvents.length = 0;
 
@@ -166,7 +281,7 @@
       frame.close();
       frameIndex++;
 
-      if (encoder.encodeQueueSize > 8) {
+      if (encoder.encodeQueueSize > 2) {
         await new Promise(function (resolve) { setTimeout(resolve, 0); });
       }
       if (frameIndex % 15 === 0) {
@@ -182,7 +297,14 @@
       return;
     }
 
+    if (callbacks.onStatus) callbacks.onStatus('封装视频…');
     await encoder.flush();
+    encoder.close();
+
+    if (withAudio && audioEvents.length) {
+      await encodeAudio(muxer, audioEvents, frameIndex / FPS, callbacks);
+    }
+
     muxer.finalize();
     const buffer = muxer.target.buffer;
     const blob = new Blob([buffer], { type: 'video/mp4' });
