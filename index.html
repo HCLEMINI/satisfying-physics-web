@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="双刚体周期扫掠，小球被夹扁后分裂，面积非守恒增长，最终撑破圆形边界。">
+  <title>挤压 · 分裂 · 破碎 | Satisfying Physics</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow">SATISFYING PHYSICS · CANVAS 2D</div>
+        <h1>挤压 · 分裂 · <span class="accent">破碎</span></h1>
+        <p>两条刚体周期扫掠，小球被夹扁后分裂；面积非守恒增长，直到圆形边界被撑破。</p>
+      </div>
+      <div class="stats" id="stats">
+        <div class="stat">
+          <span class="stat-label">球数</span>
+          <span class="stat-value" id="stat-balls">1 / 600</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">面积占比</span>
+          <span class="stat-value" id="stat-fill">0.6%</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">分裂次数</span>
+          <span class="stat-value" id="stat-splits">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">状态</span>
+          <span class="stat-value state" id="stat-state">运行</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-wrap">
+        <div class="stage">
+          <canvas id="stage" width="800" height="800" aria-label="挤压分裂物理动画"></canvas>
+          <div class="scanlines"></div>
+          <div class="corner tl"></div>
+          <div class="corner tr"></div>
+          <div class="corner bl"></div>
+          <div class="corner br"></div>
+
+          <div class="paused" id="paused">已暂停</div>
+
+          <div class="break-overlay" id="break-overlay">
+            <div class="break-card">
+              <div class="break-kicker">BOUNDARY BROKEN</div>
+              <h2>边界破碎</h2>
+              <div class="break-stats">
+                <div><span>分裂次数</span><b id="break-splits">0</b></div>
+                <div><span>最终球数</span><b id="break-balls">0</b></div>
+                <div><span>峰值占比</span><b id="break-fill">0%</b></div>
+                <div><span>持续时间</span><b id="break-time">0.0s</b></div>
+              </div>
+              <button id="break-replay" class="btn primary big">再来一次</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress">
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+          <div class="progress-label">
+            <span>填充进度</span>
+            <span id="progress-text">0.0%</span>
+          </div>
+        </div>
+        <div class="warning" id="warning">已达最大球数，分裂暂停；可调高上限或重播。</div>
+      </section>
+
+      <aside class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>参数</h2>
+            <p class="panel-sub">实时生效 · 不重置画面</p>
+          </div>
+          <button id="pause" class="btn">暂停</button>
+        </div>
+
+        <div class="control">
+          <label for="preset">刚体结构</label>
+          <select id="preset">
+            <option value="dual-arm">双旋臂</option>
+            <option value="piston">对置活塞</option>
+            <option value="curved">曲柄夹钳</option>
+            <option value="oscillate">摆动拍板</option>
+            <option value="arm-piston">旋臂 + 活塞</option>
+          </select>
+          <p class="hint">切换结构会重播；分裂只发生在两个刚体之间。</p>
+        </div>
+
+        <div class="control">
+          <label for="g">分裂增益 g <output id="g-out">0.75</output></label>
+          <input id="g" type="range" min="0.50" max="1.00" step="0.01" value="0.75">
+          <p class="hint">子球面积 = 父球面积 × g；每次分裂总面积 × 2g。g=0.5 时面积守恒，边界不会破碎。</p>
+        </div>
+
+        <div class="control">
+          <label for="r0">初始半径 r0 <output id="r0-out">65</output></label>
+          <input id="r0" type="range" min="8" max="80" step="1" value="65">
+          <p class="hint">重播后生效。r0=8 时 600 球上限只能填到约 2%，边界不会破碎。</p>
+        </div>
+
+        <div class="control">
+          <label for="period-a">刚体 A 周期 <output id="period-a-out">2.0s</output></label>
+          <input id="period-a" type="range" min="2.0" max="8.0" step="0.1" value="2.0">
+        </div>
+
+        <div class="control">
+          <label for="period-b">刚体 B 周期 <output id="period-b-out">3.5s</output></label>
+          <input id="period-b" type="range" min="2.0" max="8.0" step="0.1" value="3.5">
+        </div>
+
+        <div class="control">
+          <label for="speed">球速 <output id="speed-out">1.00x</output></label>
+          <input id="speed" type="range" min="0.50" max="2.00" step="0.05" value="1.00">
+        </div>
+
+        <div class="control">
+          <label for="max-balls">最大球数 <output id="max-balls-out">600</output></label>
+          <input id="max-balls" type="range" min="100" max="1500" step="10" value="600">
+        </div>
+
+        <div class="control">
+          <label for="sim-speed">模拟速度 <output id="sim-speed-out">1.00x</output></label>
+          <input id="sim-speed" type="range" min="0.50" max="4.00" step="0.25" value="1.00">
+        </div>
+
+        <div class="panel-actions">
+          <button id="replay" class="btn primary">重播</button>
+          <button id="sound" class="btn">声音：开</button>
+          <button id="fullscreen" class="btn">全屏</button>
+        </div>
+
+        <div class="legend">
+          <span><i class="dot cyan"></i>刚体 A</span>
+          <span><i class="dot pink"></i>刚体 B</span>
+          <span><i class="dot red"></i>边界</span>
+        </div>
+
+        <div class="keys">
+          <span>空格 暂停</span><span>R 重播</span><span>F 全屏</span><span>S 声音</span>
+        </div>
+      </aside>
+    </main>
+
+    <footer>
+      <span>Canvas 2D · 伪物理 · 所有计算在本地完成</span>
+      <span>双刚体扫掠 → 挤压 → 分裂 → 面积增长 → 边界破碎</span>
+    </footer>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
