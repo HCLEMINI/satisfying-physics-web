@@ -56,6 +56,21 @@
     this.el.breakReplayBtn = this.$('break-replay');
     this.el.soundBtn = this.$('sound');
     this.el.fullscreenBtn = this.$('fullscreen');
+    this.el.exportBtn = this.$('export');
+    this.el.exportOverlay = this.$('export-overlay');
+    this.el.exportPreview = this.$('export-preview');
+    this.el.exportProgress = this.$('export-progress');
+    this.el.exportStatus = this.$('export-status');
+    this.el.exportCancel = this.$('export-cancel');
+    this.el.toast = this.$('toast');
+    this.exportPreviewCtx = this.el.exportPreview.getContext('2d');
+    this.exporting = false;
+    this.exportAbort = null;
+    this.exportSupported = !!(SP.exporter && SP.exporter.isSupported());
+    if (!this.exportSupported) {
+      this.el.exportBtn.disabled = true;
+      this.el.exportBtn.title = '当前浏览器不支持视频导出，请用 Chrome 或 Edge 打开。';
+    }
 
     this.el.preset.addEventListener('change', function () {
       const name = this.value;
@@ -113,9 +128,12 @@
       self.syncSound();
     });
     this.el.fullscreenBtn.addEventListener('click', function () { self.toggleFullscreen(); });
+    this.el.exportBtn.addEventListener('click', function () { self.startExport(); });
+    this.el.exportCancel.addEventListener('click', function () { self.cancelExport(); });
 
     document.addEventListener('pointerdown', function () { self.audio.unlock(); }, { passive: true });
     document.addEventListener('keydown', function (e) {
+      if (self.exporting) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON')) return;
       if (e.code === 'Space') { e.preventDefault(); self.togglePause(); }
       else if (e.key === 'r' || e.key === 'R') { self.replay(); }
@@ -234,6 +252,75 @@
       this.overlayShown = false;
       this.el.overlay.classList.remove('show');
     }
+  };
+
+  UI.prototype.startExport = function () {
+    if (this.exporting) return;
+    if (!this.exportSupported) {
+      this.showToast('当前浏览器不支持视频导出，请用 Chrome 或 Edge 打开。');
+      return;
+    }
+    this.exporting = true;
+    this.wasPaused = this.paused;
+    if (!this.paused) this.togglePause();
+    this.el.paused.classList.remove('show');
+    this.el.exportBtn.disabled = true;
+    this.el.exportOverlay.classList.add('show');
+    this.setExportProgress(0, '准备中…');
+    const self = this;
+    this.exportAbort = new AbortController();
+    SP.exporter.start(SP.app.config, {
+      onProgress: function (p, world) {
+        self.setExportProgress(
+          p,
+          '编码中 ' + Math.round(p * 100) + '% · ' + world.t.toFixed(1) + 's · ' + world.balls.length + ' 球'
+        );
+      },
+      onPreview: function (canvas) {
+        self.exportPreviewCtx.drawImage(
+          canvas, 0, 0, self.el.exportPreview.width, self.el.exportPreview.height
+        );
+      },
+      onDone: function () {
+        self.finishExport();
+        self.showToast('竖屏视频已导出，开始下载。');
+      },
+      onCancel: function () {
+        self.finishExport();
+        self.showToast('已取消导出。');
+      },
+      onError: function (err) {
+        self.finishExport();
+        self.showToast('导出失败：' + (err && err.message ? err.message : err));
+      }
+    }, this.exportAbort.signal).catch(function (err) {
+      self.finishExport();
+      self.showToast('导出失败：' + (err && err.message ? err.message : err));
+    });
+  };
+
+  UI.prototype.cancelExport = function () {
+    if (this.exportAbort) this.exportAbort.abort();
+  };
+
+  UI.prototype.setExportProgress = function (p, text) {
+    this.el.exportProgress.style.width = (p * 100).toFixed(1) + '%';
+    this.el.exportStatus.textContent = text;
+  };
+
+  UI.prototype.finishExport = function () {
+    this.exporting = false;
+    this.exportAbort = null;
+    this.el.exportBtn.disabled = !this.exportSupported;
+    this.el.exportOverlay.classList.remove('show');
+    if (!this.wasPaused && this.paused) this.togglePause();
+  };
+
+  UI.prototype.showToast = function (msg) {
+    this.el.toast.textContent = msg;
+    this.el.toast.classList.add('show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.el.toast.classList.remove('show'), 3500);
   };
 
   SP.UI = UI;

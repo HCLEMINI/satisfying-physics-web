@@ -137,6 +137,11 @@
           <button id="fullscreen" class="btn">全屏</button>
         </div>
 
+        <div class="export-box">
+          <button id="export" class="btn primary big">导出竖屏视频</button>
+          <p class="hint">从 1 个球开始完整录制，1080×1920、30fps、MP4，约 50 秒；导出需几十秒。</p>
+        </div>
+
         <div class="legend">
           <span><i class="dot cyan"></i>刚体 A</span>
           <span><i class="dot pink"></i>刚体 B</span>
@@ -155,12 +160,26 @@
     </footer>
   </div>
 
+  <div class="export-overlay" id="export-overlay">
+    <div class="export-card">
+      <div class="export-kicker">DOUYIN VERTICAL · 1080 × 1920</div>
+      <h3>正在导出竖屏视频</h3>
+      <canvas id="export-preview" width="180" height="320"></canvas>
+      <div class="progress-bar"><div class="progress-fill" id="export-progress"></div></div>
+      <p id="export-status">准备中…</p>
+      <button id="export-cancel" class="btn">取消</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
   <script src="js/config.js"></script>
   <script src="js/utils.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/world.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/vendor/mp4-muxer.js"></script>
+  <script src="js/exporter.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
 </body>

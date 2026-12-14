@@ -73,6 +73,14 @@ python -m http.server 8777
 
 快捷键：空格暂停，R 重播，F 全屏，S 声音。
 
+## 视频导出
+
+面板底部的“导出竖屏视频”会把当前刚体结构从 1 个球开始完整跑到边界破碎，再带 2.5 秒破碎尾段，编码成 1080×1920、30fps 的 H.264 MP4，适合抖音竖屏。导出在浏览器本地完成，不上传任何数据；需要 Chrome、Edge 等支持 WebCodecs 的浏览器，整个过程大约 1–2 分钟。
+
+![视频导出](screenshots/08-export.png)
+
+画面是竖屏构图：顶部标题、中间 1080×1080 的物理场景、底部实时统计。导出使用 WebCodecs 的 VideoEncoder 和 mp4-muxer，默认参数下视频约 42 秒、约 40 MB。
+
 ## 关于默认参数的说明
 
 需求规格里写的是 r0=8、g=0.75、最大球数 600。按这组数字，子球半径每次变为父球的 √0.75≈0.866，600 个球的总面积最多只有边界面积的约 2%，边界永远不会破碎。为了让 g=0.75 和 600 球上限真正走到破碎，默认把初始半径提高到 65；对置活塞的夹缝更紧，默认 r0 为 85。界面里保留了 r0 滑块，设回 8 可以复现“卡在 600 球、只填到约 2%”的情况。
@@ -95,7 +103,9 @@ js/sprites.js       预渲染小球精灵
 js/world.js         物理、夹缝、分裂、破碎
 js/renderer.js      Canvas 绘制
 js/audio.js         WebAudio 碰撞/分裂/破碎音效
-js/ui.js            滑块、预设、统计、重播
+js/exporter.js      视频导出（WebCodecs + mp4-muxer）
+js/vendor/          第三方库与许可证
+js/ui.js            滑块、预设、统计、重播、导出
 js/main.js          固定步长主循环
 reference/          原仓库视频渲染版参考代码
 screenshots/        README 截图
@@ -109,10 +119,11 @@ screenshots/        README 截图
 
 - 五种预设均能从 1 个球长到边界破碎，峰值占比约 100%，未触发 600 球上限。
 - 最大球数设为 100：停在 100 个球，界面出现“已达最大球数”提示。
+- 视频导出：1080×1920、30fps、H.264 MP4，默认参数导出约 42.7 秒、约 40 MB，ffprobe 校验通过。
 - 暂停、重播、滑块、预设下拉框、全屏、移动端布局、`file://` 直接打开：均通过，无控制台报错。
 - 声音：首次点击后 AudioContext 进入运行状态；无头浏览器环境未做听感验证。
 
 ## 许可证
 
-MIT。原仓库代码见 `reference/`，原作者采用 MIT 许可证。
+MIT。原仓库代码见 `reference/`，原作者采用 MIT 许可证。视频导出使用 [mp4-muxer](https://github.com/Vanilagy/mp4-muxer)，MIT 许可证，见 `js/vendor/LICENSE.mp4-muxer`。
 
